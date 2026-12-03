@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1022">
+<title>Speedopoly | Race your friends around the board</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="conn" class="conn hidden">Reconnecting to the pit wall…</div>
+
+<section id="screen-home" class="screen home">
+  <div class="home-hero">
+    <h1 class="logo big">SPEEDO<span>POLY</span></h1>
+    <p class="tagline">Buy the circuits. Own the grid. Drive your own car around the board.</p>
+    <div class="road" aria-hidden="true">
+      <div class="road-cars" id="road-cars"></div>
+    </div>
+  </div>
+  <form class="home-card" id="home-form" autocomplete="off">
+    <label for="name">Your driver name</label>
+    <input id="name" maxlength="14" placeholder="e.g. Rohan" required>
+    <button type="button" class="btn primary" id="btn-create">Create a room</button>
+    <div class="or"><span>or join friends</span></div>
+    <div class="join-row">
+      <input id="code" maxlength="4" placeholder="CODE" aria-label="Room code">
+      <button type="button" class="btn" id="btn-join">Join</button>
+    </div>
+    <p class="err" id="home-err" role="alert"></p>
+  </form>
+</section>
+
+<section id="screen-lobby" class="screen hidden"></section>
+<section id="screen-game" class="screen hidden"></section>
+
+<div id="jail-ov" class="jail-ov hidden" aria-hidden="true"></div>
+<div id="modal" class="modal hidden"></div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+
+<script src="shared.js"></script>
+<script src="cars.js"></script>
+<script src="sound.js"></script>
+<script src="client.js"></script>
+</body>
+</html>
