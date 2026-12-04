@@ -2,22 +2,23 @@
 (function (root) {
   'use strict';
 
+  // Real car photos live in public/cars/<id>.png (transparent cutouts).
+  // facing = which way the car points in the photo. speed = seconds per tile when driving.
   const CARS = [
-    { id: 'f1',      name: 'F1 Racer',            tag: 'Open-wheel rocket', speed: 0.22 },
-    { id: 'urus',    name: 'Lamborghini Urus',    tag: 'Super-SUV',         speed: 0.30 },
-    { id: 'huracan', name: 'Lamborghini Huracán', tag: 'V10 wedge',         speed: 0.25 },
-    { id: 'ferrari', name: 'Ferrari',             tag: 'Prancing classic',  speed: 0.24 },
-    { id: 'rolls',   name: 'Rolls-Royce',         tag: 'Silent luxury',     speed: 0.33 },
-    { id: 'bugatti', name: 'Bugatti',             tag: 'Hypercar',          speed: 0.23 },
-    { id: 'mclaren', name: 'McLaren',             tag: 'Track weapon',      speed: 0.24 },
-    { id: 'porsche', name: 'Porsche',             tag: 'Rear-engine icon',  speed: 0.27 },
+    { id: 'terzo',    name: 'Lamborghini Terzo Millennio', tag: 'Electric concept',   facing: 'left',  w: 720, h: 260, speed: 0.22 },
+    { id: 'sf90',     name: 'Ferrari SF90',                tag: 'Hybrid supercar',    facing: 'left',  w: 720, h: 274, speed: 0.22 },
+    { id: 'm3',       name: 'BMW M3',                      tag: 'Tuned super-saloon', facing: 'left',  w: 720, h: 316, speed: 0.26 },
+    { id: 'phantom',  name: 'Rolls-Royce Phantom',         tag: 'Silent luxury',      facing: 'right', w: 720, h: 365, speed: 0.34 },
+    { id: 'gt3',      name: 'Porsche 911 GT3',             tag: 'Track-day weapon',   facing: 'left',  w: 720, h: 358, speed: 0.25 },
+    { id: 'agera',    name: 'Koenigsegg Agera',            tag: 'Hypercar',           facing: 'left',  w: 720, h: 294, speed: 0.22 },
+    { id: 'veyron',   name: 'Bugatti Veyron',              tag: 'Super Sport',        facing: 'left',  w: 720, h: 285, speed: 0.23 },
+    { id: 'gt500',    name: 'Ford Mustang Shelby GT500',   tag: 'American muscle',    facing: 'right', w: 720, h: 355, speed: 0.26 },
+    { id: 'defender', name: 'Land Rover Defender',         tag: 'Off-road king',      facing: 'left',  w: 720, h: 375, speed: 0.32 },
   ];
 
   const COLORS = ['#ff3b4e', '#ff8a1f', '#ffc247', '#9be34a', '#27d9c4', '#2f9bff',
                   '#6b5bff', '#c04bff', '#ff4fa3', '#f2f2f2', '#2b2f45', '#c9a24a'];
   const NEONS = ['none', '#27d9c4', '#ff4fa3', '#ffc247', '#6b5bff', '#ff3b4e'];
-  const RIMS = { silver: '#cfd3dc', gold: '#e2b94d', black: '#14161f', red: '#ff3b4e' };
-  const STRIPES = ['none', 'single', 'double'];
 
   const LIMITS = { maxPlayers: 8, startCash: 1500, goBonus: 200, jailFine: 50 };
 
@@ -123,7 +124,7 @@
     return null;
   }
 
-  const api = { CARS, COLORS, NEONS, RIMS, STRIPES, LIMITS, GROUPS, BOARD,
+  const api = { CARS, COLORS, NEONS, LIMITS, GROUPS, BOARD,
     groupIdx, mortgageValue, unmortgageCost, buildError, sellError, mortgageError, unmortgageError };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Shared = api;

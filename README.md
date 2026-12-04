@@ -42,7 +42,8 @@ server.js        HTTP + WebSocket server, rooms, reconnects
 game.js          Authoritative rules (turns, rent, cards, jail, bankruptcy)
 public/
   shared.js      Board layout, car list, rules helpers (used by server and browser)
-  cars.js        Top-down SVG car models and customization
+  cars.js        Top-down SVG police car used in the jail animation
+  cars/          Real car photos (transparent PNG)
   client.js      Lobby, 3D board, dice, driving and jail animations, UI
   sound.js       Synthesized sound effects (no audio files)
   style.css, index.html
@@ -54,10 +55,16 @@ Run the rules tests with `npm test`.
 ## Easy things to change
 
 - Board tiles, prices and card text: `public/shared.js` and the card lists at the top of `game.js`.
-- Add a car: add an entry to `CARS` in `shared.js` and a model in `MODELS` in `cars.js`.
 - Starting cash, GO bonus, jail fine: `LIMITS` in `shared.js`.
 
 Car names are used as a fun theme for a private game. If you ever make this public or commercial, swap the brand names for generic ones.
+
+## New in v0.3
+
+- Nine real car photos (transparent cutouts in `public/cars/`): Lamborghini Terzo Millennio, Ferrari SF90, BMW M3, Rolls-Royce Phantom, Porsche 911 GT3, Koenigsegg Agera, Bugatti Veyron, Ford Mustang GT500, Land Rover Defender.
+- Cars flip to face the direction they drive, bob while moving and cast a shadow.
+- Customization: car paint tint (or the original colour), underglow, and a separate team colour used on owned properties.
+- Add or swap a car: put a transparent PNG in `public/cars/`, then add an entry (`id`, `name`, `facing`, `w`, `h`, `speed`) to `CARS` in `public/shared.js`.
 
 ## New in v0.2
 
@@ -70,4 +77,4 @@ Car names are used as a fun theme for a private game. If you ever make this publ
 
 ## Not built yet
 
-Real car photos as tokens, trading between players, property auctions, chat/emotes.
+Trading between players, property auctions, chat/emotes.

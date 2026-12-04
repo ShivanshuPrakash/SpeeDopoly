@@ -1,13 +1,21 @@
 (() => {
 'use strict';
-const { BOARD, CARS, COLORS, NEONS, RIMS, STRIPES, GROUPS, LIMITS } = Shared;
+const { BOARD, CARS, COLORS, NEONS, GROUPS, LIMITS } = Shared;
 const $ = (s, r = document) => r.querySelector(s);
 const html = h => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstElementChild; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const money = n => '$' + Math.round(n).toLocaleString('en-US');
 const carDef = id => CARS.find(c => c.id === id) || CARS[0];
-const carOf = (p, extra) => carSVG(p.car, Object.assign({ color: p.color }, p.mods, extra));
+// Real car photo (transparent PNG) with optional paint tint and underglow.
+function carOf(p, opt) {
+  opt = opt || {};
+  const d = carDef(p.car), m = opt.plain ? {} : (p.mods || {});
+  const paint = m.paint && m.paint !== 'none' ? m.paint : null;
+  const neon = m.neon && m.neon !== 'none' ? m.neon : null;
+  const url = `cars/${d.id}.png`;
+  return `<span class="cimg"${neon ? ` style="filter:drop-shadow(0 0 3px ${neon}) drop-shadow(0 0 10px ${neon}) drop-shadow(0 0 22px ${neon})"` : ''}><img src="${url}" alt="${esc(d.name)}" draggable="false" loading="eager">${paint ? `<i class="tint" style="background:${paint};-webkit-mask-image:url(${url});mask-image:url(${url})"></i>` : ''}</span>`;
+}
 
 /* =============== connection =============== */
 let ws, st = null, me = { id: null, code: null };
@@ -67,8 +75,8 @@ function setNet(on) {
   CARS.slice(0, 5).forEach((c, i) => {
     const d = document.createElement('div');
     d.className = 'rc';
-    d.style.cssText = `top:${i % 2 ? 66 : 20}px;animation-duration:${5 + i * 1.3}s;animation-delay:${-i * 1.7}s`;
-    d.innerHTML = carSVG(c.id, { color: COLORS[(i * 3) % COLORS.length], stripe: i % 2 ? 'single' : 'none', spoiler: i === 2 });
+    d.style.cssText = `top:${i % 2 ? 62 : 12}px;animation-duration:${6 + i * 1.3}s;animation-delay:${-i * 2.1}s`;
+    d.innerHTML = `<span class="flip${c.facing === 'right' ? '' : ' on'}">${carOf({ car: c.id, mods: {} })}</span>`;
     roadCars.appendChild(d);
   });
   const nameEl = $('#name'), codeEl = $('#code');
@@ -136,15 +144,10 @@ function buildLobby() {
     </section>
     <section class="tune">
       <h3>Pick your car</h3><div class="cargrid" id="cargrid"></div>
-      <h3>Paint</h3>
+      <h3>Car paint <small>tints the photo. "Original" keeps the real colour</small></h3>
       <div class="swatches" id="paint"></div>
-      <h3>Livery</h3>
-      <div class="row">
-        <div class="seg" id="stripe"></div>
-        <div class="seg" id="spoiler"><button data-v="0">No spoiler</button><button data-v="1">Spoiler</button></div>
-      </div>
       <h3>Underglow</h3><div class="swatches" id="neon"></div>
-      <h3>Rims</h3><div class="swatches" id="rims"></div>
+      <h3>Team colour <small>shows on the properties you own</small></h3><div class="swatches" id="team"></div>
     </section>
     <aside class="grid">
       <h3>On the grid <span id="count"></span></h3>
@@ -173,23 +176,20 @@ function buildLobby() {
 
   $('#cargrid').onclick = e => { const b = e.target.closest('.cc'); if (b && !b.disabled) { Snd.click(); send({ t: 'customize', car: b.dataset.id }); } };
   const mods = () => Object.assign({}, myP().mods);
-  $('#paint').onclick = e => { const b = e.target.closest('.sw'); if (b) send({ t: 'customize', color: b.dataset.v }); };
+  $('#paint').onclick = e => { const b = e.target.closest('.sw'); if (b) send({ t: 'customize', mods: Object.assign(mods(), { paint: b.dataset.v }) }); };
   let ct = 0;
   $('#paint').addEventListener('input', e => {
     if (e.target.type !== 'color') return;
     const now = Date.now(); if (now - ct < 90) return; ct = now;
-    send({ t: 'customize', color: e.target.value });
+    send({ t: 'customize', mods: Object.assign(mods(), { paint: e.target.value }) });
   });
-  $('#paint').addEventListener('change', e => { if (e.target.type === 'color') send({ t: 'customize', color: e.target.value }); });
-  $('#stripe').onclick = e => { const b = e.target.closest('button'); if (b) send({ t: 'customize', mods: Object.assign(mods(), { stripe: b.dataset.v }) }); };
-  $('#spoiler').onclick = e => { const b = e.target.closest('button'); if (b) send({ t: 'customize', mods: Object.assign(mods(), { spoiler: b.dataset.v === '1' }) }); };
+  $('#paint').addEventListener('change', e => { if (e.target.type === 'color') send({ t: 'customize', mods: Object.assign(mods(), { paint: e.target.value }) }); });
   $('#neon').onclick = e => { const b = e.target.closest('.sw'); if (b) send({ t: 'customize', mods: Object.assign(mods(), { neon: b.dataset.v }) }); };
-  $('#rims').onclick = e => { const b = e.target.closest('.sw'); if (b) send({ t: 'customize', mods: Object.assign(mods(), { rims: b.dataset.v }) }); };
+  $('#team').onclick = e => { const b = e.target.closest('.sw'); if (b) send({ t: 'customize', color: b.dataset.v }); };
 
-  $('#stripe').innerHTML = STRIPES.map(s => `<button data-v="${s}">${{ none: 'Plain', single: 'Racing stripe', double: 'Twin stripes' }[s]}</button>`).join('');
-  $('#paint').innerHTML = COLORS.map(c => `<button class="sw" data-v="${c}" style="background:${c}" aria-label="Paint ${c}"></button>`).join('') + '<input type="color" id="custom" aria-label="Custom paint colour">';
+  $('#paint').innerHTML = '<button class="sw none" data-v="none" aria-label="Original colour" title="Original colour"></button>' + COLORS.map(c => `<button class="sw" data-v="${c}" style="background:${c}" aria-label="Paint ${c}"></button>`).join('') + '<input type="color" id="custom" aria-label="Custom paint colour" value="#ff3b4e">';
   $('#neon').innerHTML = NEONS.map(c => `<button class="sw ${c === 'none' ? 'none' : ''}" data-v="${c}" style="${c === 'none' ? '' : 'background:' + c}" aria-label="Underglow ${c}"></button>`).join('');
-  $('#rims').innerHTML = Object.entries(RIMS).map(([k, c]) => `<button class="sw" data-v="${k}" style="background:${c}" aria-label="${k} rims"></button>`).join('');
+  $('#team').innerHTML = COLORS.map(c => `<button class="sw" data-v="${c}" style="background:${c}" aria-label="Team colour ${c}"></button>`).join('');
   lobbyBuilt = true;
 }
 
@@ -199,17 +199,15 @@ function renderLobby() {
   const taken = new Set(st.players.filter(o => o.id !== p.id).map(o => o.car));
   $('#cargrid').innerHTML = CARS.map(c => {
     const dis = taken.has(c.id);
-    return `<button class="cc" data-id="${c.id}" aria-pressed="${p.car === c.id}" ${dis ? 'disabled' : ''}>${carSVG(c.id, { color: p.car === c.id ? p.color : '#5b648f', stripe: 'none' })}<span>${esc(c.name)}</span>${dis ? '<em class="taken">taken</em>' : ''}</button>`;
+    return `<button class="cc" data-id="${c.id}" aria-pressed="${p.car === c.id}" ${dis ? 'disabled' : ''}>${carOf({ car: c.id, mods: p.car === c.id ? p.mods : {} })}<span>${esc(c.name)}</span>${dis ? '<em class="taken">taken</em>' : ''}</button>`;
   }).join('');
   $('#prev').innerHTML = carOf(p);
   $('#cname').textContent = carDef(p.car).name;
   $('#ctag').textContent = carDef(p.car).tag;
-  document.querySelectorAll('#paint .sw').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === p.color)));
-  const cust = $('#custom'); if (cust && document.activeElement !== cust) cust.value = p.color;
-  document.querySelectorAll('#stripe button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === p.mods.stripe)));
-  document.querySelectorAll('#spoiler button').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.v === '1') === p.mods.spoiler)));
+  document.querySelectorAll('#paint .sw').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === p.mods.paint)));
+  const cust = $('#custom'); if (cust && document.activeElement !== cust && p.mods.paint !== 'none') cust.value = p.mods.paint;
   document.querySelectorAll('#neon .sw').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === p.mods.neon)));
-  document.querySelectorAll('#rims .sw').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === p.mods.rims)));
+  document.querySelectorAll('#team .sw').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === p.color)));
 
   $('#count').textContent = `(${st.players.length}/${LIMITS.maxPlayers})`;
   const host = st.hostId === me.id;
@@ -322,7 +320,7 @@ function buildGame() {
     el.dataset.pid = p.id;
     el.style.setProperty('--step', (carDef(p.car).speed) + 's');
     el.style.setProperty('--glow', p.mods.neon !== 'none' ? p.mods.neon : p.color + 'aa');
-    el.innerHTML = carOf(p);
+    el.innerHTML = '<i class="sh"></i>' + carOf(p);
     layer.appendChild(el);
     tokens[p.id] = el;
     disp[p.id] = { idx: p.pos, jailed: p.jailed, ang: 0, init: false };
@@ -367,7 +365,7 @@ function slotXY(idx, jailed) {
   if (side === 't') return { x: CEN[col], y: LANE, h: HEAD[2] };
   return { x: TOT - LANE, y: CEN[row], h: HEAD[3] };
 }
-const SLOTS = [[0, 0], [.27, 0], [-.27, 0], [0, .34], [.27, .34], [-.27, .34], [0, -.34], [.27, -.34]];
+const SLOTS = [[0, 0], [.22, -.34], [-.22, .34], [.22, .34], [-.22, -.34], [0, -.68], [0, .68], [.35, 0]];
 
 function renderCars() {
   if (!st) return;
@@ -381,16 +379,16 @@ function renderCars() {
     list.forEach((p, k) => {
       const d = disp[p.id], el = tokens[p.id]; if (!el) return;
       const s = slotXY(d.idx, d.jailed);
-      const [al, pe] = SLOTS[k % SLOTS.length];
-      const r = s.h * Math.PI / 180;
-      const x = s.x + al * Math.sin(r) + pe * Math.cos(r);
-      const y = s.y - al * Math.cos(r) + pe * Math.sin(r);
-      if (!d.init) { d.ang = s.h; d.init = true; el.style.transition = 'none'; requestAnimationFrame(() => { el.style.transition = ''; }); }
-      const delta = ((s.h - d.ang + 540) % 360) - 180;
-      d.ang += delta;
+      const [dx, dy] = SLOTS[k % SLOTS.length];
+      const x = s.x + dx, y = s.y + dy;
+      if (!d.init) { d.init = true; el.style.transition = 'none'; requestAnimationFrame(() => { el.style.transition = ''; }); }
+      // Photos stay upright: flip to face the direction of travel, tilt a little on the side straights.
+      const seg = Math.floor(d.idx / 10) % 4, face = d.jailed || seg < 2 ? 'left' : 'right';
+      const flip = carDef(p.car).facing === face ? 1 : -1, tilt = d.jailed ? 0 : (seg % 2 ? 12 : 0);
       el.style.left = (x / TOT * 100) + '%';
       el.style.top = (y / TOT * 100) + '%';
-      el.style.transform = `translate(-50%,-50%) rotate(${d.ang}deg)`;
+      el.style.zIndex = 30 + Math.round(y * 4);
+      el.style.transform = `translate(-50%,-50%) rotate(${tilt}deg) scaleX(${flip})`;
       el.classList.toggle('active', p.id === turnPid && !p.bankrupt);
       el.classList.toggle('jailed', d.jailed);
       el.classList.toggle('gone', p.bankrupt);

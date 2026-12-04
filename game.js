@@ -165,7 +165,7 @@ class Room {
       name: String(name || 'Driver').replace(/[<>]/g, '').trim().slice(0, 14) || 'Driver',
       car: CARS.find(c => !usedCars.has(c.id)).id,
       color: COLORS.find(c => !usedCols.has(c)) || COLORS[0],
-      mods: { stripe: 'none', spoiler: false, neon: 'none', rims: 'silver' },
+      mods: { paint: 'none', neon: 'none' },
       cash: LIMITS.startCash, pos: 0, jailed: false, jailTurns: 0, jailCards: 0,
       bankrupt: false, connected: true, raw: null,
     };
@@ -180,10 +180,8 @@ class Room {
     if (typeof m.color === 'string' && HEX.test(m.color)) p.color = m.color.toLowerCase();
     const o = m.mods;
     if (o && typeof o === 'object') {
-      if (S.STRIPES.includes(o.stripe)) p.mods.stripe = o.stripe;
-      if (typeof o.spoiler === 'boolean') p.mods.spoiler = o.spoiler;
+      if (o.paint === 'none' || (typeof o.paint === 'string' && HEX.test(o.paint))) p.mods.paint = o.paint;
       if (o.neon === 'none' || (typeof o.neon === 'string' && HEX.test(o.neon))) p.mods.neon = o.neon;
-      if (S.RIMS[o.rims]) p.mods.rims = o.rims;
     }
   }
 

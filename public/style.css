@@ -389,3 +389,33 @@ h3 small{font-family:var(--body);color:var(--mute);font-size:12px;letter-spacing
 .cars{z-index:50}
 .lb .nm{font-size:calc(var(--u)*.15);overflow-wrap:normal;word-break:normal}
 .side-l .lb .nm,.side-r .lb .nm{font-size:calc(var(--u)*.13)}
+
+/* ---------- v0.3: real car photos ---------- */
+.cimg{position:relative;display:inline-block;line-height:0;max-width:100%}
+.cimg img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none;pointer-events:none}
+.cimg .tint{position:absolute;inset:0;mix-blend-mode:color;-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;pointer-events:none}
+.cargrid{grid-template-columns:repeat(3,1fr)}
+.cc{min-height:118px;padding:10px 6px 8px;font-size:12px}
+.cc .cimg{width:94%}
+.pad .preview{width:76%;animation:float 3.4s ease-in-out infinite}
+.pc{grid-template-columns:74px 1fr auto}.pc .cimg{width:74px}
+#roster li{grid-template-columns:78px 1fr auto}#roster .cimg{width:78px}
+.where .wcar .cimg{width:108px}
+.c-status .cimg{width:calc(var(--u)*1)}
+.win .cimg{width:min(340px,80%);display:block;margin:10px auto;animation:float 2.6s ease-in-out infinite}
+.road-cars .rc{width:130px;transform:none}
+.rc .flip.on{display:block;transform:scaleX(-1)}
+.car{width:calc(var(--u)*1.05);height:auto}
+.car .cimg{width:100%;display:block}
+.car .sh{position:absolute;left:6%;right:6%;bottom:-5%;height:24%;border-radius:50%;background:radial-gradient(#000b,transparent 70%);z-index:-1;filter:blur(1px)}
+.car.moving::after{display:none}
+.car.moving .cimg{animation:bob .24s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-9%)}}
+.car.active::before{inset:-48% -16%}
+.car.jailed{width:calc(var(--u)*.62)}
+.car.jailed .cimg{filter:grayscale(.6) brightness(.85)}
+.car.jailed::after{inset:-10% -8%}
+@media (max-width:640px){.cargrid{grid-template-columns:repeat(3,1fr)}}
+
+/* full-board mode: keep the location banner off the board */
+.stagewrap:not(.cam) .where{top:14px;bottom:auto;left:auto;right:14px;transform:none;min-width:0;max-width:min(380px,46%)}
