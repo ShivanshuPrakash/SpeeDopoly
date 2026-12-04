@@ -35,6 +35,19 @@ const PIT = [
   { k: 'back', n: 2,       text: 'Missed the apex. Reverse two spaces.' },
 ];
 
+function cardFx(c) {
+  switch (c.k) {
+    case 'cash': return c.amt >= 0 ? { tone: 'good', big: `+$${c.amt}`, sub: 'The bank pays you' } : { tone: 'bad', big: `−$${-c.amt}`, sub: 'You pay the bank' };
+    case 'moveTo': return { tone: 'move', big: 'DRIVE TO', sub: BOARD[c.idx].name };
+    case 'back': return { tone: 'bad', big: `BACK ${c.n}`, sub: 'Reverse your car' };
+    case 'jail': return { tone: 'bad', big: 'JAIL', sub: 'Go directly to Jail' };
+    case 'jailCard': return { tone: 'good', big: 'FREE CARD', sub: 'Use it to leave Jail' };
+    case 'eachPay': return { tone: 'bad', big: `−$${c.amt} each`, sub: 'Pay every other player' };
+    case 'eachGet': return { tone: 'good', big: `+$${c.amt} each`, sub: 'Collect from every player' };
+  }
+  return { tone: 'move', big: '', sub: '' };
+}
+
 class Room {
   constructor(code) {
     this.code = code;
@@ -44,6 +57,8 @@ class Room {
     this.tc = 0;
     this.timers = new Set();
     this.touched = Date.now();
+    this.settings = { timer: 0, endMode: 'manual', cash: LIMITS.startCash };
+    this.dl = null; this.dlTimer = null; this.armKey = '';
     this.resetGame();
   }
 
@@ -55,17 +70,62 @@ class Room {
     this.logs = [];
     this.winner = null;
     this.decks = { chance: [], pit: [] };
+    this.ready = new Set();
+    this.clearDl();
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
   }
 
-  destroy() { for (const t of this.timers) clearTimeout(t); this.timers.clear(); }
+  destroy() { this.clearDl(); for (const t of this.timers) clearTimeout(t); this.timers.clear(); }
+
+  /* ---------- turn timer / auto end ---------- */
+  clearDl() { if (this.dlTimer) clearTimeout(this.dlTimer); this.dlTimer = null; this.dl = null; this.armKey = ''; }
+  armTimer() {
+    if (this.phase !== 'playing' || !this.turn) { if (this.dlTimer) this.clearDl(); return; }
+    const T = this.turn;
+    const key = `${this.tc}:${T.phase}:${T.again ? 1 : 0}:${T.dice.join('')}:${T.offer ? 1 : 0}`;
+    if (key === this.armKey) return;
+    if (this.dlTimer) clearTimeout(this.dlTimer);
+    this.dlTimer = null; this.dl = null; this.armKey = key;
+    const p = this.byId(T.pid);
+    if (this.settings.endMode === 'auto' && T.phase === 'post') {
+      this.dlTimer = setTimeout(() => {
+        if (this.armKey !== key || this.phase !== 'playing') return;
+        this.endTurn(p); this.sendState();
+      }, 2200);
+      return;
+    }
+    const sec = this.settings.timer;
+    if (sec > 0 && ['roll', 'buy', 'post'].includes(T.phase)) {
+      const ms = (T.phase === 'post' ? sec * 2 : sec) * 1000;
+      this.dl = Date.now() + ms;
+      this.dlTimer = setTimeout(() => {
+        if (this.armKey !== key || this.phase !== 'playing') return;
+        this.expire(p, T.phase); this.sendState();
+      }, ms + 50);
+    }
+  }
+  expire(p, phase) {
+    const T = this.turn;
+    if (phase === 'roll') {
+      this.log(`${p.name} ran out of time and misses the turn`);
+      this.anim({ k: 'missed', pid: p.id });
+      T.again = false; T.phase = 'wait';
+      this.later(1600, () => this.nextTurn());
+    } else if (phase === 'buy') {
+      this.log(`${p.name} ran out of time and passed`);
+      T.offer = null; T.phase = 'post';
+    } else if (phase === 'post') {
+      this.log(`${p.name} ran out of time. Turn ended.`);
+      this.endTurn(p);
+    }
+  }
 
   /* ---------- plumbing ---------- */
   byId(id) { return this.players.find(p => p.id === id); }
   send(p, msg) { if (p.raw && p.connected) p.raw(JSON.stringify(msg)); }
   broadcast(msg) { const s = JSON.stringify(msg); for (const p of this.players) if (p.raw && p.connected) p.raw(s); }
-  sendState() { this.broadcast({ t: 'state', s: this.state() }); }
+  sendState() { this.armTimer(); this.broadcast({ t: 'state', s: this.state() }); }
   anim(o) { this.broadcast(Object.assign({ t: 'anim' }, o)); }
   log(s) { this.logs.push(s); if (this.logs.length > 60) this.logs.shift(); }
   err(p, msg) { this.send(p, { t: 'err', msg }); }
@@ -88,6 +148,7 @@ class Room {
     const T = this.turn;
     return {
       code: this.code, phase: this.phase, hostId: this.hostId, winner: this.winner,
+      settings: this.settings, ready: [...this.ready], dlMs: this.dl ? Math.max(0, this.dl - Date.now()) : null,
       players: this.players.map(p => this.pub(p)),
       turn: T && { pid: T.pid, phase: T.phase, doubles: T.doubles, dice: T.dice, again: T.again, offer: T.offer },
       props: this.props, log: this.logs.slice(-40),
@@ -131,13 +192,23 @@ class Room {
     const active = this.players.filter(x => x.connected);
     if (active.length < 2) return this.err(p, 'You need at least 2 players to start');
     this.players = shuffle(active.slice());
-    for (const x of this.players) Object.assign(x, { cash: LIMITS.startCash, pos: 0, jailed: false, jailTurns: 0, jailCards: 0, bankrupt: false });
+    for (const x of this.players) Object.assign(x, { cash: this.settings.cash, pos: 0, jailed: false, jailTurns: 0, jailCards: 0, bankrupt: false });
     this.props = {};
     this.decks = { chance: shuffle(CHANCE.map((_, i) => i)), pit: shuffle(PIT.map((_, i) => i)) };
     this.logs = [];
     this.winner = null;
-    this.phase = 'playing';
+    this.ready = new Set();
+    this.phase = 'briefing';   // everyone reads the rules, then the race begins
     this.turnIdx = -1;
+  }
+
+  checkReady() {
+    if (this.phase !== 'briefing') return;
+    if (this.players.every(x => !x.connected || this.ready.has(x.id))) this.begin();
+  }
+  begin() {
+    if (this.phase !== 'briefing') return;
+    this.phase = 'playing';
     this.log('Lights out and away we go!');
     this.anim({ k: 'start' });
     this.nextTurn();
@@ -147,13 +218,14 @@ class Room {
     if (p.id !== this.hostId || this.phase !== 'ended') return;
     this.players = this.players.filter(x => x.connected);
     this.resetGame();
-    for (const x of this.players) Object.assign(x, { cash: LIMITS.startCash, pos: 0, jailed: false, jailTurns: 0, jailCards: 0, bankrupt: false });
+    for (const x of this.players) Object.assign(x, { cash: this.settings.cash, pos: 0, jailed: false, jailTurns: 0, jailCards: 0, bankrupt: false });
   }
 
   removePlayer(p) {
-    if (this.phase === 'lobby' || this.phase === 'ended') {
+    if (this.phase === 'lobby' || this.phase === 'ended' || this.phase === 'briefing') {
       this.players = this.players.filter(x => x !== p);
       if (this.hostId === p.id) this.hostId = this.players.length ? this.players[0].id : null;
+      this.checkReady();
       return;
     }
     const wasTurn = this.turn && this.turn.pid === p.id;
@@ -165,6 +237,7 @@ class Room {
 
   setConnected(p, on) {
     p.connected = on;
+    if (!on) this.checkReady();
     if (!on && this.phase === 'playing' && this.turn && this.turn.pid === p.id) {
       const tc = this.tc;
       const check = () => this.later(on ? 0 : 30000, () => {
@@ -184,6 +257,15 @@ class Room {
     switch (m.t) {
       case 'customize': this.customize(p, m); break;
       case 'start': this.start(p); break;
+      case 'settings':
+        if (p.id === this.hostId && this.phase === 'lobby') {
+          if ([0, 15, 30, 45, 60, 90].includes(m.timer)) this.settings.timer = m.timer;
+          if (['manual', 'auto'].includes(m.endMode)) this.settings.endMode = m.endMode;
+          if ([1000, 1500, 2000, 3000].includes(m.cash)) this.settings.cash = m.cash;
+        }
+        break;
+      case 'ready': if (this.phase === 'briefing') { this.ready.add(p.id); this.checkReady(); } break;
+      case 'forceStart': if (p.id === this.hostId) this.begin(); break;
       case 'rematch': this.rematch(p); break;
       case 'roll': this.roll(p); break;
       case 'buy': this.buy(p); break;
@@ -330,9 +412,9 @@ class Room {
     if (!this.decks[deck].length) this.decks[deck] = shuffle(list.map((_, i) => i));
     const c = list[this.decks[deck].pop()];
     this.turn.phase = 'wait';
-    this.anim({ k: 'card', deck, text: c.text, pid: p.id });
+    this.anim({ k: 'card', deck, text: c.text, pid: p.id, fx: cardFx(c) });
     this.log(`${p.name} drew: ${c.text}`);
-    this.later(2600, () => this.applyCard(p, c));
+    this.later(4200, () => this.applyCard(p, c));
   }
 
   applyCard(p, c) {
@@ -422,6 +504,7 @@ class Room {
     this.winner = w ? w.id : null;
     if (w) this.log(`${w.name} wins the championship!`);
     this.anim({ k: 'win', pid: w && w.id });
+    this.clearDl();
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
   }

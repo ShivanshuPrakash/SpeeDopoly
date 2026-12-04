@@ -13,6 +13,8 @@ function play(seed) {
   const n = 2 + (seed % 5);
   for (let i = 0; i < n; i++) { const p = room.addPlayer('Bot' + i); p.raw = () => {}; bots.push(p); }
   room.handle(bots[0], { t: 'start' });
+  assert.strictEqual(room.phase, 'briefing');
+  for (const b of bots) room.handle(b, { t: 'ready' });
   assert.strictEqual(room.phase, 'playing');
   let steps = 0;
   const tick = () => new Promise(r => setTimeout(r, 1));
@@ -45,7 +47,43 @@ function play(seed) {
   })();
 }
 
+async function settingsTests() {
+  const room = new Room('SET');
+  const a = room.addPlayer('A'), b = room.addPlayer('B'); a.raw = b.raw = () => {};
+  room.handle(b, { t: 'settings', timer: 30 });            // non-host is ignored
+  assert.strictEqual(room.settings.timer, 0);
+  room.handle(a, { t: 'settings', timer: 30, endMode: 'auto', cash: 2000 });
+  assert.deepStrictEqual(room.settings, { timer: 30, endMode: 'auto', cash: 2000 });
+  room.handle(a, { t: 'start' }); room.handle(a, { t: 'ready' }); room.handle(b, { t: 'forceStart' }); // only host may force
+  assert.strictEqual(room.phase, 'briefing');
+  room.handle(a, { t: 'forceStart' });
+  assert.strictEqual(room.phase, 'playing');
+  assert(room.players.every(p => p.cash === 2000));
+  room.sendState();
+  assert(room.dl && room.dl > Date.now(), 'roll deadline armed');
+  const first = room.turn.pid;
+  room.expire(room.byId(first), 'roll');                    // missed turn
+  await new Promise(r => setTimeout(r, 30));
+  assert.notStrictEqual(room.turn.pid, first, 'turn passes after timeout');
+  room.destroy();
+  // auto end: after a roll resolves the turn passes by itself
+  const r2 = new Room('AUT'); const c = r2.addPlayer('C'), d = r2.addPlayer('D'); c.raw = d.raw = () => {};
+  r2.settings.endMode = 'auto'; r2.handle(c, { t: 'start' }); r2.handle(c, { t: 'ready' }); r2.handle(d, { t: 'ready' });
+  const cur = r2.byId(r2.turn.pid); const tc = r2.tc;
+  r2.handle(cur, { t: 'roll' });
+  for (let i = 0; i < 400 && r2.tc === tc; i++) {
+    await new Promise(r => setTimeout(r, 10));
+    const t = r2.turn;
+    if (t.phase === 'buy') r2.handle(cur, { t: 'pass' });
+    if (i > 20 && t.phase === 'roll' && r2.turn.dice[0] === r2.turn.dice[1]) break;   // doubles: same player rolls again
+  }
+  assert(r2.tc !== tc || r2.turn.phase === 'roll', 'auto end moved on or rolled again');
+  r2.destroy();
+  console.log('ok - settings, briefing, timer expiry and auto end');
+}
+
 (async () => {
+  await settingsTests();
   let ended = 0;
   for (let s = 0; s < 12; s++) {
     const r = await play(s);

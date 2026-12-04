@@ -59,6 +59,15 @@ Run the rules tests with `npm test`.
 
 Car names are used as a fun theme for a private game. If you ever make this public or commercial, swap the brand names for generic ones.
 
-## Not built yet (v0.1)
+## New in v0.2
 
-Trading between players, property auctions, chat/emotes, and a camera that follows your car on small phone screens.
+- Join page rebuilt: shows connection status, large code box, invite links pre-fill the code.
+- Host race settings in the lobby: turn timer (Off/15/30/45/60/90s), manual or automatic end of turn, starting cash.
+- Rules slideshow shown to everyone before the race (also under the Rules / How to play buttons). The race starts when all players press Ready.
+- Camera follows the active car and zooms to its tile, with a "Miami / Singapore / ..." location banner. Switch to Full board or 3D any time.
+- Chance and Pit Stop cards flip over full-screen and show exactly what you got.
+- Properties panel: plain-language Build / Sell / Mortgage / Redeem buttons with reasons when disabled.
+
+## Not built yet
+
+Real car photos as tokens, trading between players, property auctions, chat/emotes.

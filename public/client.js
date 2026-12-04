@@ -21,7 +21,7 @@ const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
   ws.onopen = () => {
-    $('#conn').classList.add('hidden');
+    $('#conn').classList.add('hidden'); setNet(true);
     const s = store.get();
     if (s) send({ t: 'resume', code: s.code, token: s.token });
   };
@@ -29,7 +29,7 @@ function connect() {
     const m = JSON.parse(e.data);
     ({ joined: onJoined, state: onState, anim: onAnim, err: onErr, noresume: onNoResume, kicked: onKicked, left: onLeft }[m.t] || (() => {}))(m);
   };
-  ws.onclose = () => { $('#conn').classList.remove('hidden'); setTimeout(connect, 1500); };
+  ws.onclose = () => { setNet(false); if (st) $('#conn').classList.remove('hidden'); setTimeout(connect, 1500); };
 }
 setInterval(() => send({ t: 'ping' }), 20000);
 
@@ -53,6 +53,15 @@ function toast(text, kind) {
 }
 
 /* =============== home =============== */
+let netOn = false;
+function setNet(on) {
+  netOn = on;
+  $('#net').classList.toggle('on', on);
+  $('#net-t').textContent = on ? 'Connected to the server' : 'Connecting to the server…';
+  $('#btn-create').disabled = !on; $('#btn-join').disabled = !on;
+  $('#wake').hidden = on;
+  if (!on) setTimeout(() => { if (!netOn) $('#wake').hidden = false; }, 4000);
+}
 (function home() {
   const roadCars = $('#road-cars');
   CARS.slice(0, 5).forEach((c, i) => {
@@ -62,27 +71,30 @@ function toast(text, kind) {
     d.innerHTML = carSVG(c.id, { color: COLORS[(i * 3) % COLORS.length], stripe: i % 2 ? 'single' : 'none', spoiler: i === 2 });
     roadCars.appendChild(d);
   });
-  const nameEl = $('#name');
+  const nameEl = $('#name'), codeEl = $('#code');
   nameEl.value = localStorage.getItem('speedo-name') || '';
+  codeEl.addEventListener('input', () => { codeEl.value = codeEl.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); });
   const getName = () => {
     const n = nameEl.value.trim();
-    if (!n) { $('#home-err').textContent = 'Pick a driver name first'; nameEl.focus(); return null; }
+    if (!n) { $('#home-err').textContent = 'Type your driver name first'; nameEl.focus(); return null; }
     localStorage.setItem('speedo-name', n); $('#home-err').textContent = ''; return n;
   };
   $('#btn-create').onclick = () => { const n = getName(); if (n) { Snd.click(); send({ t: 'create', name: n }); } };
   $('#btn-join').onclick = () => {
     const n = getName(); if (!n) return;
-    const c = $('#code').value.trim().toUpperCase();
-    if (c.length !== 4) { $('#home-err').textContent = 'Room codes have 4 letters'; return; }
+    const c = codeEl.value.trim().toUpperCase();
+    if (c.length !== 4) { $('#home-err').textContent = 'Room codes have 4 letters'; codeEl.focus(); return; }
     Snd.click(); send({ t: 'join', code: c, name: n });
   };
-  $('#home-form').addEventListener('submit', e => { e.preventDefault(); $('#btn-join').click(); });
+  codeEl.addEventListener('keydown', e => { if (e.key === 'Enter') $('#btn-join').click(); });
+  nameEl.addEventListener('keydown', e => { if (e.key === 'Enter') (codeEl.value.length === 4 ? $('#btn-join') : $('#btn-create')).click(); });
   const q = new URLSearchParams(location.search).get('room');
-  if (q) $('#code').value = q.toUpperCase().slice(0, 4);
+  if (q) { codeEl.value = q.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); (nameEl.value ? codeEl : nameEl).focus(); }
+  setNet(false);
 })();
 
 /* =============== state router =============== */
-let boardBuilt = false, lobbyBuilt = false;
+let boardBuilt = false, lobbyBuilt = false, briefingOpen = false, dlEnd = null;
 function myP() { return st && st.players.find(p => p.id === me.id); }
 
 function onState(m) {
@@ -90,10 +102,17 @@ function onState(m) {
   st = m.s;
   me.code = st.code;
   if (st.phase !== 'ended') shownWinner = false;
+  dlEnd = st.dlMs != null ? Date.now() + st.dlMs : null;
   if (st.phase === 'lobby') {
     if (boardBuilt) { boardBuilt = false; closeModal(); }
+    if (briefingOpen) { briefingOpen = false; closeModal(); }
     show('lobby'); renderLobby();
+  } else if (st.phase === 'briefing') {
+    show('lobby'); renderLobby();
+    if (!briefingOpen) { briefingOpen = true; ruleIdx = 0; }
+    renderBriefing();
   } else {
+    if (briefingOpen) { briefingOpen = false; closeModal(); }
     if (!boardBuilt) buildGame();
     show('game'); renderGame(prev);
   }
@@ -107,6 +126,7 @@ function buildLobby() {
     <div class="logo">SPEEDO<span>POLY</span></div>
     <div class="sp"></div>
     <div class="roomcode">Room <b id="rc"></b><button class="btn sm" id="copy">Copy invite link</button></div>
+    <button class="btn sm" id="how">How to play</button>
     <button class="btn sm ghost" id="leave">Leave</button>
   </header>
   <main class="garage">
@@ -129,6 +149,14 @@ function buildLobby() {
     <aside class="grid">
       <h3>On the grid <span id="count"></span></h3>
       <ul id="roster"></ul>
+      <h3>Race settings <small id="s-who"></small></h3>
+      <div class="settings">
+        <div class="srow"><label>Turn timer</label><div class="seg" id="s-timer">${[0, 15, 30, 45, 60, 90].map(v => `<button data-v="${v}">${v ? v + 's' : 'Off'}</button>`).join('')}</div>
+          <small>If a driver does not roll in time, they miss their turn.</small></div>
+        <div class="srow"><label>End of turn</label><div class="seg" id="s-end"><button data-v="manual">Manual</button><button data-v="auto">Automatic</button></div>
+          <small id="s-end-help"></small></div>
+        <div class="srow"><label>Starting cash</label><div class="seg" id="s-cash">${[1000, 1500, 2000, 3000].map(v => `<button data-v="${v}">$${v.toLocaleString('en-US')}</button>`).join('')}</div></div>
+      </div>
       <div class="startbox"><button class="btn primary" id="start">Start race</button><p class="hint" id="hint"></p></div>
     </aside>
   </main>`;
@@ -138,6 +166,9 @@ function buildLobby() {
     try { await navigator.clipboard.writeText(url); toast('Invite link copied'); } catch { toast(url); }
   };
   $('#leave').onclick = () => send({ t: 'leave' });
+  $('#how').onclick = () => openRules();
+  const setting = (sel, key, conv) => { $(sel).onclick = e => { const b = e.target.closest('button'); if (b && !b.disabled) send(Object.assign({ t: 'settings' }, st.settings, { [key]: conv(b.dataset.v) })); }; };
+  setting('#s-timer', 'timer', Number); setting('#s-end', 'endMode', String); setting('#s-cash', 'cash', Number);
   $('#start').onclick = () => { Snd.click(); send({ t: 'start' }); };
 
   $('#cargrid').onclick = e => { const b = e.target.closest('.cc'); if (b && !b.disabled) { Snd.click(); send({ t: 'customize', car: b.dataset.id }); } };
@@ -189,8 +220,13 @@ function renderLobby() {
       ${host && o.id !== me.id ? `<button class="btn sm danger" data-kick="${o.id}" aria-label="Remove ${esc(o.name)}">✕</button>` : ''}
     </li>`).join('');
   $('#roster').onclick = e => { const b = e.target.closest('[data-kick]'); if (b) send({ t: 'kick', pid: b.dataset.kick }); };
+  const S0 = st.settings || { timer: 0, endMode: 'manual', cash: 1500 };
+  for (const [sel, v] of [['#s-timer', S0.timer], ['#s-end', S0.endMode], ['#s-cash', S0.cash]])
+    document.querySelectorAll(sel + ' button').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.v === String(v))); b.disabled = !host || st.phase !== 'lobby'; });
+  $('#s-who').textContent = host ? '' : '(host decides)';
+  $('#s-end-help').textContent = S0.endMode === 'manual' ? 'Drivers press End turn when they are done (build and mortgage after landing).' : 'The turn ends by itself right after landing. Build and mortgage before you roll.';
   const start = $('#start');
-  start.disabled = !host || st.players.length < 2;
+  start.disabled = !host || st.players.length < 2 || st.phase !== 'lobby';
   start.style.display = host ? '' : 'none';
   $('#hint').textContent = host
     ? (st.players.length < 2 ? 'Share the invite link. You need at least 2 drivers.' : 'Everyone ready? Start when the grid is full.')
@@ -227,6 +263,7 @@ function tileHTML(t) {
 }
 
 const tokens = {}, disp = {};
+let camMode = localStorage.getItem('speedo-cam') || 'follow', tiltOn = false, camMul = 1;
 let dieRot = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
 
 function buildGame() {
@@ -235,19 +272,21 @@ function buildGame() {
   <div class="game" id="game">
     <div class="stagewrap" id="stagewrap">
       <div class="hud">
-        <button class="btn" id="b-tilt" title="Toggle 3D tilt">3D view</button>
+        <button class="btn" id="b-cam" title="Follow the active car or show the whole board"></button>
+        <button class="btn" id="b-tilt" title="Toggle 3D tilt"></button>
         <button class="btn" id="b-zin" aria-label="Zoom in">+</button>
         <button class="btn" id="b-zout" aria-label="Zoom out">−</button>
         <button class="btn" id="b-snd">Sound on</button>
-        <button class="btn" id="b-col">My garage</button>
+        <button class="btn" id="b-rules">Rules</button>
+        <button class="btn" id="b-col">🏠 Properties</button>
       </div>
+      <div class="where" id="where"></div>
       <div class="stage"><div class="frame" id="frame"><div class="board" id="board">
         ${BOARD.map(tileHTML).join('')}
         <div class="center">
           <div class="c-logo">SPEEDO<span>POLY</span></div>
           <div class="dice" id="dice">${[0, 1].map(() => dieHTML()).join('')}</div>
           <div class="c-status" id="cstatus"></div>
-          <div class="cardpop hidden" id="cardpop"></div>
         </div>
         <div class="cars" id="cars"></div>
       </div></div></div>
@@ -260,10 +299,14 @@ function buildGame() {
     </aside>
   </div>`;
   const game = $('#game');
-  let tilt = true, zoom = 1;
-  $('#b-tilt').onclick = () => { tilt = !tilt; game.style.setProperty('--tilt', tilt ? '38deg' : '0deg'); $('#b-tilt').textContent = tilt ? '3D view' : 'Flat view'; };
-  $('#b-zin').onclick = () => { zoom = Math.min(2.2, zoom + .2); game.style.setProperty('--zoom', zoom); };
-  $('#b-zout').onclick = () => { zoom = Math.max(.5, zoom - .2); game.style.setProperty('--zoom', zoom); };
+  let zoom = 1;
+  const camLabel = () => { $('#b-cam').textContent = camMode === 'follow' ? '🎥 Camera: Follow' : '🗺️ Camera: Full board'; $('#b-tilt').textContent = tiltOn ? '3D: On' : '3D: Off'; game.classList.toggle('tilt', tiltOn); };
+  camLabel();
+  $('#b-cam').onclick = () => { camMode = camMode === 'follow' ? 'full' : 'follow'; localStorage.setItem('speedo-cam', camMode); camLabel(); applyCamera(); };
+  $('#b-tilt').onclick = () => { tiltOn = !tiltOn; camLabel(); applyCamera(); };
+  $('#b-zin').onclick = () => { if (camMode === 'follow') camMul = Math.min(1.8, camMul + .15); else { zoom = Math.min(2.2, zoom + .2); game.style.setProperty('--zoom', zoom); } applyCamera(); };
+  $('#b-zout').onclick = () => { if (camMode === 'follow') camMul = Math.max(.6, camMul - .15); else { zoom = Math.max(.5, zoom - .2); game.style.setProperty('--zoom', zoom); } applyCamera(); };
+  $('#b-rules').onclick = () => openRules();
   $('#b-snd').textContent = Snd.on ? 'Sound on' : 'Sound off';
   $('#b-snd').onclick = () => { $('#b-snd').textContent = Snd.toggle() ? 'Sound on' : 'Sound off'; Snd.click(); };
   $('#b-col').onclick = () => openCollection();
@@ -353,6 +396,49 @@ function renderCars() {
       el.classList.toggle('gone', p.bankrupt);
     });
   }
+  updateWhere(); applyCamera();
+}
+
+const focusPid = () => (st && st.turn && st.phase === 'playing' ? st.turn.pid : me.id);
+function applyCamera() {
+  const frame = $('#frame'), wrap = $('#stagewrap'), board = $('#board');
+  if (!frame || !st) return;
+  const tilt = tiltOn ? 'rotateX(38deg)' : '';
+  wrap.classList.toggle('cam', camMode === 'follow');
+  if (camMode !== 'follow') { frame.style.transform = tilt || 'none'; return; }
+  const d = disp[focusPid()]; if (!d) return;
+  const s = slotXY(d.idx, d.jailed), B = board.offsetWidth;
+  const sc = Math.max(1.3, Math.min(3.2, Math.min(wrap.clientWidth, wrap.clientHeight) / (B * 0.46))) * camMul;
+  // keep the board filling the view: do not slide past its edges
+  const lx = Math.max(0, frame.offsetWidth * sc / 2 - wrap.clientWidth / 2 + 24), ly = Math.max(0, frame.offsetHeight * sc / 2 - wrap.clientHeight / 2 + 24);
+  const tx = Math.max(-lx, Math.min(lx, -(s.x / TOT - .5) * B * sc)), ty = Math.max(-ly, Math.min(ly, -(s.y / TOT - .5) * B * sc));
+  frame.style.transform = `translate(${tx}px,${ty}px) scale(${sc}) ${tilt}`;
+}
+window.addEventListener('resize', () => applyCamera());
+
+let whereKey = '';
+function updateWhere() {
+  const el = $('#where'); if (!el || !st) return;
+  const p = pById(focusPid()), d = p && disp[p.id]; if (!p || !d) return;
+  const t = BOARD[d.jailed ? 10 : d.idx], s = st.props[t.i], o = s && pById(s.owner);
+  let line = '';
+  if (t.type === 'prop') line = `${GROUPS[t.group].label} circuit · ${money(t.price)} · ${o ? 'Owned by ' + esc(o.name) : 'For sale'}`;
+  else if (t.type === 'garage' || t.type === 'util') line = `${t.type === 'garage' ? 'Garage' : 'Utility'} · ${money(t.price)} · ${o ? 'Owned by ' + esc(o.name) : 'For sale'}`;
+  else if (t.type === 'tax') line = `Pay ${money(t.amount)}`;
+  else if (t.type === 'chance' || t.type === 'pit') line = 'Draw a card';
+  else if (t.type === 'jail') line = d.jailed ? 'Locked up' : 'Just visiting';
+  else if (t.type === 'gotojail') line = 'Straight to Jail';
+  else if (t.type === 'go') line = 'Collect $200 when you pass';
+  else line = 'Free space';
+  const col = t.group ? GROUPS[t.group].color : '#7a86c8';
+  const key = p.id + t.i + line;
+  if (key !== whereKey) {
+    whereKey = key;
+    el.style.borderLeftColor = col;
+    el.innerHTML = `<div class="wcar">${carOf(p)}</div><div><small>${esc(p.name)} is at</small><b>${t.icon && !t.group ? t.icon + ' ' : ''}${esc(t.name)}</b><span>${line}</span></div>`;
+    document.querySelectorAll('.tile.here').forEach(x => x.classList.remove('here'));
+    const te = document.querySelector(`.tile[data-i="${t.i}"]`); if (te) te.classList.add('here');
+  }
 }
 
 function syncPositions() {
@@ -383,6 +469,7 @@ function onAnim(m) {
     case 'set': { const p = pById(m.pid); toast(`${p ? p.name : ''} completed the ${GROUPS[m.group].label} set!`); break; }
     case 'build': { const t = document.querySelector(`.tile[data-i="${m.idx}"]`); if (t) { t.classList.remove('flash'); void t.offsetWidth; t.classList.add('flash'); } Snd.card(); break; }
     case 'win': Snd.win(); break;
+    case 'missed': { const p = pById(m.pid); toast(`${p ? p.name : 'A driver'} ran out of time and misses the turn`, 'bad'); Snd.slam(); break; }
   }
 }
 const pById = id => st && st.players.find(p => p.id === id);
@@ -417,16 +504,18 @@ function floatCash(pid, amt) {
 }
 
 async function showCard(m) {
-  const pop = $('#cardpop'); if (!pop) return;
-  const p = pById(m.pid);
-  pop.className = 'cardpop';
-  pop.innerHTML = `<div class="card ${m.deck}"><b>${m.deck === 'chance' ? 'Chance' : 'Pit Stop'}</b><p>${esc(m.text)}</p></div>`;
+  const ov = $('#card-ov'); if (!ov) return;
+  const p = pById(m.pid), fx = m.fx || {}, name = m.deck === 'chance' ? 'CHANCE' : 'PIT STOP', ico = m.deck === 'chance' ? '❓' : '🛠️';
   setStatusText(`${p ? esc(p.name) : ''} drew a card`);
+  ov.innerHTML = `<div class="cscene ${m.deck}"><div class="cwho">${p ? esc(p.name) : 'Driver'} drew a card</div>
+    <div class="cflip"><div class="cback"><span>${ico}</span><em>${name}</em></div><div class="cfront"><em>${ico} ${name}</em><p>${esc(m.text)}</p></div></div>
+    <div class="cres ${fx.tone || ''}"><b>${esc(fx.big || '')}</b><span>${esc(fx.sub || '')}</span></div></div>`;
+  ov.classList.remove('hidden');
   Snd.card();
+  await sleep(1900);
+  if (fx.tone === 'good') Snd.win(); else if (fx.tone === 'bad') Snd.slam(); else Snd.rev(.8);
   await sleep(2300);
-  pop.classList.add('out');
-  await sleep(350);
-  pop.className = 'cardpop hidden';
+  ov.classList.add('hidden'); ov.innerHTML = '';
 }
 
 async function playJail(pid) {
@@ -503,32 +592,39 @@ function renderPlayers(prev) {
   if (prev) setTimeout(() => document.querySelectorAll('.cash.up,.cash.down').forEach(e => e.classList.remove('up', 'down')), 900);
 }
 
+const timerHTML = () => (st.dlMs != null ? '<div class="tbar"><i></i><span></span></div>' : '');
+function canBuildSomething(p) {
+  return Object.keys(st.props).some(i => st.props[i].owner === p.id && !Shared.buildError(st.props, p.id, p.cash, Number(i)));
+}
 function renderActions() {
   const box = $('#actions'), T = st.turn, p = myP();
   if (st.phase === 'ended') { box.innerHTML = '<p class="msg">The race is over.</p>'; return; }
   if (!T || !p) { box.innerHTML = ''; return; }
-  const cur = pById(T.pid);
+  const cur = pById(T.pid), auto = st.settings.endMode === 'auto';
   if (p.bankrupt) { box.innerHTML = '<p class="msg">You are out of the race. Watch the finish!</p>'; return; }
   if (T.pid !== me.id) {
-    box.innerHTML = `<p class="msg">Waiting for <b>${esc(cur.name)}</b>${cur.connected ? '' : ' (away)'}…</p><button class="btn" id="a-col">Manage my garage</button>`;
-    $('#a-col').disabled = true;
+    box.innerHTML = `${timerHTML()}<p class="msg">Waiting for <b>${esc(cur.name)}</b>${cur.connected ? '' : ' (away)'}…</p><button class="btn" id="a-col">🏠 View my properties</button>`;
+    $('#a-col').onclick = () => openCollection();
     return;
   }
-  let h = '';
+  const glow = canBuildSomething(p) && ['roll', 'post'].includes(T.phase) ? 'glow' : '';
+  const propsBtn = `<button class="btn ${glow}" id="a-col">🏠 Build / Mortgage${glow ? ' <em>(you can build!)</em>' : ''}</button>`;
+  let h = timerHTML();
   if (T.phase === 'roll') {
     if (p.jailed) {
-      h = `<p class="msg"><b>You are in Jail.</b> Roll doubles to escape, or pay the fine.</p>
+      h += `<p class="msg"><b>You are in Jail.</b> Roll doubles to escape, or pay the fine.</p>
         <button class="btn roll primary" id="a-roll">Roll for doubles</button>
         <div class="two"><button class="btn" id="a-pay" ${p.cash < LIMITS.jailFine ? 'disabled' : ''}>Pay ${money(LIMITS.jailFine)}</button><button class="btn" id="a-card" ${p.jailCards ? '' : 'disabled'}>Use free card</button></div>`;
-    } else h = `<button class="btn roll primary" id="a-roll">Roll dice</button>${T.doubles ? '<p class="msg">Doubles! Roll again.</p>' : ''}`;
-    h += '<button class="btn" id="a-col">Manage my garage</button>';
+    } else h += `<button class="btn roll primary" id="a-roll">Roll dice</button>${T.doubles ? '<p class="msg">Doubles! Roll again.</p>' : ''}`;
+    h += propsBtn;
   } else if (T.phase === 'buy') {
     const t = BOARD[T.offer.idx], col = t.group ? GROUPS[t.group].color : '#7a86c8';
-    h = `<div class="offer"><i style="background:${col}"></i><div><b>${esc(t.name)}</b><br>For sale: ${money(T.offer.price)}</div></div>
+    h += `<div class="offer"><i style="background:${col}"></i><div><b>${esc(t.name)}</b><br>For sale: ${money(T.offer.price)}</div></div>
       <div class="two"><button class="btn primary" id="a-buy">Buy</button><button class="btn" id="a-pass">Pass</button></div>`;
   } else if (T.phase === 'post') {
-    h = `<button class="btn ${T.again && !p.jailed ? 'roll primary' : 'primary'}" id="a-end">${T.again && !p.jailed ? 'Roll again' : 'End turn'}</button><button class="btn" id="a-col">Manage my garage</button>`;
-  } else h = '<p class="msg">…</p>';
+    const again = T.again && !p.jailed;
+    h += `${auto ? `<p class="msg">${again ? 'Doubles! You roll again shortly.' : 'Your turn ends automatically…'}</p>` : ''}<button class="btn ${again ? 'roll primary' : 'primary'}" id="a-end">${again ? 'Roll again' : auto ? 'End turn now' : 'End turn'}</button>${propsBtn}`;
+  } else h += '<p class="msg">…</p>';
   box.innerHTML = h;
   const on = (id, f) => { const e = $(id); if (e) e.onclick = () => { Snd.click(); f(); }; };
   on('#a-roll', () => send({ t: 'roll' }));
@@ -539,6 +635,17 @@ function renderActions() {
   on('#a-end', () => send({ t: 'end' }));
   on('#a-col', () => openCollection());
 }
+let lastSec = -1;
+setInterval(() => {
+  const bar = document.querySelector('.tbar');
+  if (!bar || dlEnd == null || !st) return;
+  const left = Math.max(0, dlEnd - Date.now()), total = st.settings.timer * 1000 * (st.turn && st.turn.phase === 'post' ? 2 : 1) || 1;
+  bar.querySelector('i').style.width = Math.min(100, left / total * 100) + '%';
+  const sec = Math.ceil(left / 1000);
+  bar.querySelector('span').textContent = `${sec}s`;
+  bar.classList.toggle('low', sec <= 5);
+  if (sec !== lastSec) { lastSec = sec; if (sec <= 5 && sec > 0 && st.turn && st.turn.pid === me.id) Snd.click(); }
+}, 200);
 
 let lastLogLen = 0;
 function renderLog() {
@@ -549,13 +656,17 @@ function renderLog() {
 
 /* =============== deeds, collection, modal =============== */
 let modalRender = null, modalLive = false;
-function openModal(fn, narrow, live) {
+function openModal(fn, narrow, live, bind, noClose) {
   const m = $('#modal');
   modalLive = !!live;
-  modalRender = () => { m.innerHTML = `<div class="sheet ${narrow ? 'narrow' : ''}" role="dialog" aria-modal="true"><button class="btn x" id="mx" aria-label="Close">✕</button>${fn()}</div>`; $('#mx').onclick = closeModal; bindDeeds(m); };
+  modalRender = () => {
+    m.innerHTML = `<div class="sheet ${narrow ? 'narrow' : ''}" role="dialog" aria-modal="true">${noClose ? '' : '<button class="btn x" id="mx" aria-label="Close">✕</button>'}${fn()}</div>`;
+    const x = $('#mx'); if (x) x.onclick = closeModal;
+    bindDeeds(m); if (bind) bind(m);
+  };
   m.classList.remove('hidden');
   modalRender();
-  m.onclick = e => { if (e.target === m) closeModal(); };
+  m.onclick = noClose ? null : (e => { if (e.target === m) closeModal(); });
 }
 function closeModal() { const m = $('#modal'); m.classList.add('hidden'); m.innerHTML = ''; modalRender = null; }
 function renderModal() { if (modalRender && modalLive) modalRender(); }
@@ -595,32 +706,126 @@ function bindDeeds(root) {
   });
   root.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { Snd.click(); send({ t: b.dataset.act, idx: Number(b.dataset.idx) }); });
 }
-function openDeed(i) { openModal(() => `<div style="display:grid;place-items:center;padding:20px 0 10px;perspective:900px"><div style="transform:scale(1.35);margin:30px 0">${deedHTML(i)}</div></div>`, true); }
+function rentNow(i) {
+  const t = BOARD[i], s = st.props[i];
+  if (t.type === 'prop') return s.houses > 0 ? t.rent[s.houses] : t.rent[0] * (Shared.groupIdx(t.group).every(j => st.props[j] && st.props[j].owner === s.owner) ? 2 : 1);
+  if (t.type === 'garage') { const n = BOARD.filter(x => x.type === 'garage' && st.props[x.i] && st.props[x.i].owner === s.owner).length; return 25 * 2 ** (n - 1); }
+  return null;
+}
+function actButtons(i, myTurn) {
+  const p = myP(), t = BOARD[i], s = st.props[i], ok = e => myTurn && !e;
+  let b = '';
+  if (t.type === 'prop') {
+    b += `<button class="btn" data-act="build" data-idx="${i}" ${ok(Shared.buildError(st.props, me.id, p.cash, i)) ? '' : 'disabled'}>+ House ${money(t.houseCost)}</button>`;
+    b += `<button class="btn" data-act="sell" data-idx="${i}" ${ok(Shared.sellError(st.props, me.id, i)) ? '' : 'disabled'}>Sell house +${money(t.houseCost / 2)}</button>`;
+  }
+  b += s.mortgaged
+    ? `<button class="btn" data-act="unmortgage" data-idx="${i}" ${ok(Shared.unmortgageError(st.props, me.id, p.cash, i)) ? '' : 'disabled'}>Redeem ${money(Shared.unmortgageCost(i))}</button>`
+    : `<button class="btn" data-act="mortgage" data-idx="${i}" ${ok(Shared.mortgageError(st.props, me.id, i)) ? '' : 'disabled'}>Mortgage +${money(Shared.mortgageValue(i))}</button>`;
+  return b;
+}
+function whyHTML(i, myTurn) {
+  if (!myTurn) return '';
+  const p = myP(), t = BOARD[i], s = st.props[i], why = [];
+  if (t.type === 'prop' && s.houses < 5) { const e = Shared.buildError(st.props, me.id, p.cash, i); if (e) why.push('Build: ' + e); }
+  if (!s.mortgaged) { const e = Shared.mortgageError(st.props, me.id, i); if (e) why.push('Mortgage: ' + e); }
+  return why.length ? `<div class="pwhy">${why.join(' · ')}</div>` : '';
+}
 
-function openCollection() {
+function openDeed(i) {
   openModal(() => {
-    const p = myP();
-    const mine = Object.keys(st.props).map(Number).filter(i => st.props[i].owner === me.id);
+    const s = st.props[i], mine = s && s.owner === me.id;
     const myTurn = st.turn && st.turn.pid === me.id && ['roll', 'post'].includes(st.turn.phase);
-    if (!mine.length) return `<h2>My garage</h2><p class="empty">You do not own any circuits yet. Land on one and buy it.</p>`;
-    const byGroup = {};
-    for (const i of mine) { const t = BOARD[i]; (byGroup[t.group || t.type] ||= []).push(i); }
-    const order = [...Object.keys(GROUPS), 'garage', 'util'].filter(k => byGroup[k]);
-    return `<h2>My garage</h2><p class="hint">${money(p.cash)} in the bank. ${myTurn ? 'Build, sell or mortgage below.' : 'You can manage your properties on your own turn.'}</p>` + order.map(k => {
-      const g = GROUPS[k], total = g ? Shared.groupIdx(k).length : (k === 'garage' ? 4 : 2), have = byGroup[k].length;
-      const pips = Array.from({ length: total }, (_, n) => `<i class="${n < have ? 'on' : ''}"></i>`).join('');
-      return `<div class="setrow"><div class="sethead"><b>${g ? g.label : k === 'garage' ? 'Garages' : 'Utilities'}</b><div class="pips" style="--pip:${g ? g.color : '#9aa4d6'}">${pips}</div><small>${have === total ? (g ? 'Set complete. Build away.' : 'Full set') : `${have}/${total}`}</small></div>
-      <div class="cardrow">${byGroup[k].map(i => {
-        const s = st.props[i], t = BOARD[i];
-        const ok = (e) => myTurn && !e;
-        const b = t.type === 'prop' ? `<button class="btn" data-act="build" data-idx="${i}" ${ok(Shared.buildError(st.props, me.id, p.cash, i)) ? '' : 'disabled'} title="${money(t.houseCost)}">Build</button><button class="btn" data-act="sell" data-idx="${i}" ${ok(Shared.sellError(st.props, me.id, i)) ? '' : 'disabled'}>Sell</button>` : '';
-        const m = s.mortgaged
-          ? `<button class="btn" data-act="unmortgage" data-idx="${i}" ${ok(Shared.unmortgageError(st.props, me.id, p.cash, i)) ? '' : 'disabled'}>Redeem ${money(Shared.unmortgageCost(i))}</button>`
-          : `<button class="btn" data-act="mortgage" data-idx="${i}" ${ok(Shared.mortgageError(st.props, me.id, i)) ? '' : 'disabled'}>Mortgage +${money(Shared.mortgageValue(i))}</button>`;
-        return `<div class="dwrap">${deedHTML(i)}<div class="mini">${b}${m}</div></div>`;
-      }).join('')}</div></div>`;
-    }).join('');
-  }, false, true);
+    return `<div style="display:grid;place-items:center;padding:20px 0 0;perspective:900px"><div style="transform:scale(1.3);margin:28px 0 22px">${deedHTML(i)}</div></div>${mine ? `<div class="mini">${actButtons(i, myTurn)}</div>${whyHTML(i, myTurn)}` : ''}`;
+  }, true, true);
+}
+
+let manageTab = 'manage';
+function manageBody() {
+  const p = myP(), myTurn = st.turn && st.turn.pid === me.id && ['roll', 'post'].includes(st.turn.phase);
+  const mine = Object.keys(st.props).map(Number).filter(i => st.props[i].owner === me.id);
+  const tabs = `<div class="seg" style="margin:8px 0 14px"><button data-tab="manage" aria-pressed="${manageTab === 'manage'}">Build &amp; mortgage</button><button data-tab="cards" aria-pressed="${manageTab === 'cards'}">Deed cards</button></div>`;
+  let head = `<h2>My properties</h2><p class="hint" style="margin:2px 0 0">Cash in the bank: <b style="color:var(--amber)">${money(p.cash)}</b></p>${tabs}`;
+  if (!mine.length) return head + `<p class="empty">You do not own anything yet. Land on a circuit and press Buy.</p>`;
+  const byGroup = {};
+  for (const i of mine) { const t = BOARD[i]; (byGroup[t.group || t.type] ||= []).push(i); }
+  const order = [...Object.keys(GROUPS), 'garage', 'util'].filter(k => byGroup[k]);
+  let body = '';
+  if (manageTab === 'manage') {
+    body += `<div class="helpbox"><b>How it works</b><ul>
+      <li>🏠 <b>+ House</b>: needs ALL circuits of one colour. More houses = much higher rent.</li>
+      <li>💰 <b>Mortgage</b>: the bank pays you half the price now. No rent from it until you <b>Redeem</b>.</li>
+      <li>${myTurn ? 'It is your turn, so the buttons are active.' : '⏳ You can only build or mortgage during your own turn.'}</li></ul></div>`;
+  }
+  body += order.map(k => {
+    const g = GROUPS[k], total = g ? Shared.groupIdx(k).length : (k === 'garage' ? 4 : 2), have = byGroup[k].length;
+    const pips = Array.from({ length: total }, (_, n) => `<i class="${n < have ? 'on' : ''}"></i>`).join('');
+    const status = have === total ? (g ? 'Full set: rent doubled, you can build' : 'Full set') : `${have} of ${total}${g ? '. Own all to build' : ''}`;
+    const head2 = `<div class="sethead"><b>${g ? g.label + ' set' : k === 'garage' ? 'Garages' : 'Utilities'}</b><div class="pips" style="--pip:${g ? g.color : '#9aa4d6'}">${pips}</div><small>${status}</small></div>`;
+    if (manageTab === 'cards') return `<div class="setrow">${head2}<div class="cardrow">${byGroup[k].map(i => `<div class="dwrap">${deedHTML(i)}</div>`).join('')}</div></div>`;
+    return `<div class="setrow">${head2}${byGroup[k].map(i => {
+      const t = BOARD[i], s = st.props[i], col = g ? g.color : '#7a86c8', r = rentNow(i);
+      const houses = t.type === 'prop' ? (s.houses === 5 ? ' · 🏨 Hotel' : s.houses ? ` · ${'🏠'.repeat(s.houses)}` : ' · no houses') : '';
+      return `<div class="prow ${s.mortgaged ? 'mort' : ''}"><i class="pdot" style="background:${col}"></i>
+        <div class="pinfo"><b>${esc(t.name)}</b><small>${s.mortgaged ? 'MORTGAGED · earns no rent' : r != null ? 'Rent now ' + money(r) : 'Rent 4× or 10× dice'}${houses}</small></div>
+        <div class="pbtns">${actButtons(i, myTurn)}</div>${whyHTML(i, myTurn)}</div>`;
+    }).join('')}</div>`;
+  }).join('');
+  return head + body;
+}
+function openCollection() {
+  openModal(manageBody, false, true, m => m.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { manageTab = b.dataset.tab; modalRender(); }));
+}
+
+/* =============== rules =============== */
+const RULES = [
+  { ico: '🏁', t: 'The goal', b: ['Be the last driver with money left.', 'Buy circuits, collect rent from rivals and push them into bankruptcy.', 'Everyone starts with the same cash. Your car is your token.'] },
+  { ico: '🎲', t: 'Your turn', b: ['Press <b>Roll dice</b>. Your car drives that many tiles.', 'Where you land decides what happens: buy it, pay rent, or draw a card.', 'Then press <b>End turn</b>. Rolled doubles? Roll again. Three doubles in a row sends you to Jail.'] },
+  { ico: '🏷️', t: 'Buying and rent', b: ['Land on an unowned circuit, garage or utility and press <b>Buy</b> or <b>Pass</b>.', 'When rivals land on something you own, they pay you rent.', 'Own every circuit of one colour and its base rent <b>doubles</b>.'] },
+  { ico: '🏠', t: 'Building houses', b: ['You need the <b>full colour set</b> first.', 'Open <b>Properties</b> and press <b>+ House</b>. Build evenly across the set.', '4 houses, then a hotel. More houses means much bigger rent.'] },
+  { ico: '💰', t: 'Mortgage = emergency cash', b: ['Short of money? In <b>Properties</b>, press <b>Mortgage</b>: the bank pays you half the price right now.', 'A mortgaged property collects no rent. Sell the houses on that colour first.', 'Press <b>Redeem</b> later to get it back (you repay the mortgage plus 10%).'] },
+  { ico: '❓', t: 'Chance and Pit Stop', b: ['Land on a ❓ or 🛠️ tile and a card is drawn for you.', 'A big card animation shows exactly what you got: money, a move, a free card or Jail.', 'The effect happens right after the reveal.'] },
+  { ico: '🚔', t: 'Jail', b: ['You go to Jail from the Go to Jail tile, a card, or three doubles.', 'To get out: roll doubles, pay $50, or use a Get Out of Jail Free card.', 'After 3 turns you pay $50 and drive out. You still collect rent while locked up.'] },
+  { ico: '🏆', t: 'Running out of money', b: ['If you owe more than you have, houses are sold and properties mortgaged for you.', 'Still short? You are bankrupt and out of the race. The last driver standing wins.', 'The host may set a <b>turn timer</b>. If you do not roll in time, you miss your turn.'] },
+];
+let ruleIdx = 0;
+function rulesBody(brief) {
+  const r = RULES[ruleIdx], last = ruleIdx === RULES.length - 1;
+  let foot = '';
+  if (brief) {
+    const me_ready = st.ready.includes(me.id), host = st.hostId === me.id;
+    const chips = st.players.map(p => `<span class="rchip ${st.ready.includes(p.id) || !p.connected ? 'ok' : ''}">${esc(p.name)} ${st.ready.includes(p.id) ? '✓' : '…'}</span>`).join('');
+    foot = `<div class="rchips">${chips}</div>`
+      + (me_ready ? `<p class="hint" style="text-align:center">You are ready. Waiting for the others…</p>` : '')
+      + (host ? `<div style="text-align:center;margin-top:8px"><button class="btn sm ghost" data-rule="force">Start now without waiting</button></div>` : '');
+  }
+  const primary = brief && last && !(st.ready.includes(me.id))
+    ? `<button class="btn primary" data-rule="ready">I'm ready. Let's race!</button>`
+    : last ? (brief ? '' : `<button class="btn primary" data-rule="close">Got it</button>`) : `<button class="btn primary" data-rule="next">Next</button>`;
+  return `<div class="rules"><div class="rico">${r.ico}</div><h2>${brief ? 'Quick rules' : 'How to play'} <small>${ruleIdx + 1}/${RULES.length}</small></h2><h3 class="rt">${r.t}</h3>
+    <ul>${r.b.map(x => `<li>${x}</li>`).join('')}</ul>
+    <div class="rdots">${RULES.map((_, i) => `<button data-rule="go" data-i="${i}" class="${i === ruleIdx ? 'on' : ''}" aria-label="Slide ${i + 1}"></button>`).join('')}</div>
+    <div class="rnav"><button class="btn" data-rule="prev" ${ruleIdx === 0 ? 'disabled' : ''}>Back</button>${primary}</div>
+    ${brief ? `<div style="text-align:center;margin-top:8px"><button class="btn sm ghost" data-rule="skip" ${ruleIdx === RULES.length - 1 ? 'hidden' : ''}>Skip to the end</button></div>` : ''}${foot}</div>`;
+}
+function bindRules(brief) {
+  return m => m.querySelectorAll('[data-rule]').forEach(b => b.onclick = () => {
+    const a = b.dataset.rule; Snd.click();
+    if (a === 'next') ruleIdx = Math.min(RULES.length - 1, ruleIdx + 1);
+    else if (a === 'prev') ruleIdx = Math.max(0, ruleIdx - 1);
+    else if (a === 'go') ruleIdx = Number(b.dataset.i);
+    else if (a === 'skip') ruleIdx = RULES.length - 1;
+    else if (a === 'close') return closeModal();
+    else if (a === 'ready') { send({ t: 'ready' }); return; }
+    else if (a === 'force') { send({ t: 'forceStart' }); return; }
+    modalRender();
+  });
+}
+function openRules() { ruleIdx = 0; openModal(() => rulesBody(false), false, false, bindRules(false)); }
+function renderBriefing() {
+  const m = $('#modal');
+  if (m.classList.contains('hidden') || !modalRender) openModal(() => rulesBody(true), false, true, bindRules(true), true);
+  else renderModal();
 }
 
 /* =============== winner =============== */

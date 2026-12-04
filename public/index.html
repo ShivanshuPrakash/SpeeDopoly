@@ -21,22 +21,32 @@
       <div class="road-cars" id="road-cars"></div>
     </div>
   </div>
-  <form class="home-card" id="home-form" autocomplete="off">
-    <label for="name">Your driver name</label>
-    <input id="name" maxlength="14" placeholder="e.g. Rohan" required>
-    <button type="button" class="btn primary" id="btn-create">Create a room</button>
-    <div class="or"><span>or join friends</span></div>
-    <div class="join-row">
-      <input id="code" maxlength="4" placeholder="CODE" aria-label="Room code">
-      <button type="button" class="btn" id="btn-join">Join</button>
+  <div class="home-card" id="home-form">
+    <div class="status" id="net"><i></i><span id="net-t">Connecting to the server…</span></div>
+    <label for="name">1. Your driver name</label>
+    <input id="name" type="text" maxlength="14" placeholder="e.g. Rohan" autocomplete="off" spellcheck="false">
+    <div class="split">
+      <div class="opt">
+        <h4>Host a race</h4>
+        <p>Start a new room and invite your friends.</p>
+        <button type="button" class="btn primary" id="btn-create" disabled>Create a room</button>
+      </div>
+      <div class="opt">
+        <h4>Join friends</h4>
+        <p>Type the 4-letter code from your host.</p>
+        <input id="code" type="text" maxlength="4" placeholder="ABCD" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code">
+        <button type="button" class="btn" id="btn-join" disabled>Join room</button>
+      </div>
     </div>
     <p class="err" id="home-err" role="alert"></p>
-  </form>
+    <p class="hint" id="wake" hidden>Free hosting can take up to a minute to wake up. Hang tight.</p>
+  </div>
 </section>
 
 <section id="screen-lobby" class="screen hidden"></section>
 <section id="screen-game" class="screen hidden"></section>
 
+<div id="card-ov" class="card-ov hidden" aria-hidden="true"></div>
 <div id="jail-ov" class="jail-ov hidden" aria-hidden="true"></div>
 <div id="modal" class="modal hidden"></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>

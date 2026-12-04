@@ -1,6 +1,6 @@
 {
   "name": "speedopoly",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Multiplayer Monopoly-style board game where every player drives a car around a race-track board.",
   "main": "server.js",
   "scripts": {
