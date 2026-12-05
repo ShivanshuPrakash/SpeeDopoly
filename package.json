@@ -1,14 +1,19 @@
 {
   "name": "speedopoly",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Multiplayer Monopoly-style board game where every player drives a car around a race-track board.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node test/game.test.js"
+    "test": "node test/lane.test.js && node test/game.test.js && node test/mock3d/run.mjs"
   },
-  "engines": { "node": ">=18" },
-  "dependencies": { "ws": "^8.18.0" },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0",
+    "three": "0.160.0"
+  },
   "license": "MIT"
 }

@@ -9,15 +9,17 @@ const PORT = process.env.PORT || 3000;
 const PUB = path.join(__dirname, 'public');
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json',
+  '.svg': 'image/svg+xml', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.map': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json',
 };
 
 const server = http.createServer((req, res) => {
   let url;
   try { url = decodeURIComponent((req.url || '/').split('?')[0]); } catch { res.writeHead(400); return res.end(); }
   if (url === '/healthz') { res.writeHead(200); return res.end('ok'); }
-  const file = path.normalize(path.join(PUB, url === '/' ? 'index.html' : url));
-  if (!file.startsWith(PUB)) { res.writeHead(403); return res.end(); }
+  let root = PUB, rel = url === '/' ? 'index.html' : url;
+  if (url.startsWith('/vendor/three/')) { root = path.join(__dirname, 'node_modules', 'three'); rel = url.slice('/vendor/three/'.length); }
+  const file = path.normalize(path.join(root, rel));
+  if (!file.startsWith(root)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, buf) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
@@ -65,6 +67,7 @@ wss.on('connection', ws => {
       }
       const p = room.addPlayer(m.name);
       if (!p) return out(ws, { t: 'err', msg: 'Room is full (8 drivers max)', fatal: true });
+      room.customize(p, { car: m.car, color: m.color, mods: m.mods });   // chosen on the landing page
       attach(ws, room, p);
       room.sendState();
       return;

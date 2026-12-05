@@ -70,7 +70,7 @@
     const c = o.color || '#ff3b4e';
     const d = shade(c, -55);
     const n = ++uid;
-    const rim = (window.Shared && Shared.RIMS[o.rims]) || '#cfd3dc';
+    const rim = '#cfd3dc';
     const neon = o.neon && o.neon !== 'none' ? o.neon : null;
     const ink = lum(c) > 0.55 ? '#14161f' : '#f6f7fb';
     let s = `<svg viewBox="-6 -4 72 108" xmlns="http://www.w3.org/2000/svg" class="carsvg"${neon ? ` style="filter:drop-shadow(0 0 3px ${neon}) drop-shadow(0 0 9px ${neon})"` : ''}>`;

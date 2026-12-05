@@ -23,14 +23,14 @@
   const LIMITS = { maxPlayers: 8, startCash: 1500, goBonus: 200, jailFine: 50 };
 
   const GROUPS = {
-    brown:  { color: '#8a5a44', houseCost: 50,  label: 'Brown' },
-    lblue:  { color: '#7fd3ff', houseCost: 50,  label: 'Sky' },
-    pink:   { color: '#ff6fb5', houseCost: 100, label: 'Pink' },
-    orange: { color: '#ff9f2e', houseCost: 100, label: 'Orange' },
-    red:    { color: '#ff3b4e', houseCost: 150, label: 'Red' },
-    yellow: { color: '#ffd93b', houseCost: 150, label: 'Yellow' },
-    green:  { color: '#3ddc84', houseCost: 200, label: 'Green' },
-    dblue:  { color: '#3a5bff', houseCost: 200, label: 'Royal' },
+    brown:  { color: '#8f6b55', houseCost: 50,  label: 'Brown' },
+    lblue:  { color: '#6fb4d8', houseCost: 50,  label: 'Sky' },
+    pink:   { color: '#d17ba6', houseCost: 100, label: 'Rose' },
+    orange: { color: '#de8a3e', houseCost: 100, label: 'Amber' },
+    red:    { color: '#c9484f', houseCost: 150, label: 'Crimson' },
+    yellow: { color: '#d8b94c', houseCost: 150, label: 'Gold' },
+    green:  { color: '#4fa878', houseCost: 200, label: 'Emerald' },
+    dblue:  { color: '#4d66cf', houseCost: 200, label: 'Royal' },
   };
 
   const P = (name, group, price) => ({ type: 'prop', name, group, price });

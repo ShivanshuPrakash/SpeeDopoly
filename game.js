@@ -177,7 +177,7 @@ class Room {
   customize(p, m) {
     if (this.phase !== 'lobby') return;
     if (m.car && CARS.some(c => c.id === m.car) && !this.players.some(o => o !== p && o.car === m.car)) p.car = m.car;
-    if (typeof m.color === 'string' && HEX.test(m.color)) p.color = m.color.toLowerCase();
+    if (typeof m.color === 'string' && HEX.test(m.color) && !this.players.some(o => o !== p && o.color === m.color.toLowerCase())) p.color = m.color.toLowerCase();   // team colours are unique
     const o = m.mods;
     if (o && typeof o === 'object') {
       if (o.paint === 'none' || (typeof o.paint === 'string' && HEX.test(o.paint))) p.mods.paint = o.paint;
@@ -196,8 +196,9 @@ class Room {
     this.logs = [];
     this.winner = null;
     this.ready = new Set();
-    this.phase = 'briefing';   // everyone reads the rules, then the race begins
+    this.phase = 'briefing';
     this.turnIdx = -1;
+    this.begin();   // rules are optional (? button), the race starts right away
   }
 
   checkReady() {
@@ -345,7 +346,7 @@ class Room {
     this.turn.phase = 'wait';
     const pass = forward && path.includes(0);
     p.pos = path[path.length - 1];
-    this.anim({ k: 'move', pid: p.id, path });
+    this.anim({ k: 'move', pid: p.id, path, reverse: !forward });
     this.later(path.length * STEP_MS + 500, () => {
       if (pass) { p.cash += LIMITS.goBonus; this.cashFx(p, LIMITS.goBonus); this.log(`${p.name} passed START and collected $${LIMITS.goBonus}`); }
       cb();

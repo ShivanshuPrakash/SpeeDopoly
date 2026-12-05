@@ -44,7 +44,7 @@ public/
   shared.js      Board layout, car list, rules helpers (used by server and browser)
   cars.js        Top-down SVG police car used in the jail animation
   cars/          Real car photos (transparent PNG)
-  client.js      Lobby, 3D board, dice, driving and jail animations, UI
+  main.js, game.js, view3d.js, view2d.js, cars3d.js, lane.js, modal.js, store.js  (client: UI, 3D and flat boards)
   sound.js       Synthesized sound effects (no audio files)
   style.css, index.html
 test/game.test.js  Random bot games that check the rules engine
@@ -58,6 +58,16 @@ Run the rules tests with `npm test`.
 - Starting cash, GO bonus, jail fine: `LIMITS` in `shared.js`.
 
 Car names are used as a fun theme for a private game. If you ever make this public or commercial, swap the brand names for generic ones.
+
+## New in v0.4 (redesign)
+
+- Dark graphite + champagne-gold design, calm gradients and motion, background glow that follows the car you pick.
+- One-step landing page: name, car, paint, underglow, team colour and Create / Join all on one screen. Buttons stay in fixed positions.
+- Rules are optional: the **?** button (landing, lobby and race) opens a reference sheet. Nobody is forced to read anything.
+- Real 3D board (Three.js): tiles with labels that always read upright from the camera side, a lane the cars drive along, 3D houses/hotels, a jail cage, and a camera that follows the active car around the track. Cars lean into corners, steer, and spin their wheels.
+- Cars are 3D stand-ins until you add real models, see `public/models/README.md`.
+- If 3D cannot start (no WebGL, or `three` not installed) the game falls back to the flat board automatically. Use the 2D/3D button in the race, or `?view=2d` / `?view=3d`.
+- The server serves Three.js from `node_modules` (`/vendor/three/`), so run `npm install` (Render does this automatically).
 
 ## New in v0.3
 

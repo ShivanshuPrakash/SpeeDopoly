@@ -13,9 +13,7 @@ function play(seed) {
   const n = 2 + (seed % 5);
   for (let i = 0; i < n; i++) { const p = room.addPlayer('Bot' + i); p.raw = () => {}; bots.push(p); }
   room.handle(bots[0], { t: 'start' });
-  assert.strictEqual(room.phase, 'briefing');
-  for (const b of bots) room.handle(b, { t: 'ready' });
-  assert.strictEqual(room.phase, 'playing');
+  assert.strictEqual(room.phase, 'playing');   // rules are optional, the race starts immediately
   let steps = 0;
   const tick = () => new Promise(r => setTimeout(r, 1));
   return (async () => {
@@ -54,9 +52,7 @@ async function settingsTests() {
   assert.strictEqual(room.settings.timer, 0);
   room.handle(a, { t: 'settings', timer: 30, endMode: 'auto', cash: 2000 });
   assert.deepStrictEqual(room.settings, { timer: 30, endMode: 'auto', cash: 2000 });
-  room.handle(a, { t: 'start' }); room.handle(a, { t: 'ready' }); room.handle(b, { t: 'forceStart' }); // only host may force
-  assert.strictEqual(room.phase, 'briefing');
-  room.handle(a, { t: 'forceStart' });
+  room.handle(a, { t: 'start' });
   assert.strictEqual(room.phase, 'playing');
   assert(room.players.every(p => p.cash === 2000));
   room.sendState();
@@ -68,7 +64,7 @@ async function settingsTests() {
   room.destroy();
   // auto end: after a roll resolves the turn passes by itself
   const r2 = new Room('AUT'); const c = r2.addPlayer('C'), d = r2.addPlayer('D'); c.raw = d.raw = () => {};
-  r2.settings.endMode = 'auto'; r2.handle(c, { t: 'start' }); r2.handle(c, { t: 'ready' }); r2.handle(d, { t: 'ready' });
+  r2.settings.endMode = 'auto'; r2.handle(c, { t: 'start' });
   const cur = r2.byId(r2.turn.pid); const tc = r2.tc;
   r2.handle(cur, { t: 'roll' });
   for (let i = 0; i < 400 && r2.tc === tc; i++) {
